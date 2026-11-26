@@ -268,7 +268,7 @@
   var API_UP  = 'https://doc-pro-781789de.base44.app/functions/summerUpsellPublic';
   var API_RD  = 'https://doc-pro-781789de.base44.app/functions/summerRoundUpsell'; // missing-round add-ons
   var API_FL  = 'https://doc-pro-781789de.base44.app/functions/summerClientFlags'; // AccountType + no-card exception
-  var API_RS  = 'https://doc-pro-781789de.base44.app/functions/renewResolve'; // quote GUID -> portal token (Oct 31 2026)
+  var API_RS  = 'https://doc-pro-781789de.base44.app/functions/renewResolve'; // quote GUID -> estimate id/number/customer (no token)
   var API_RADD= 'https://doc-pro-781789de.base44.app/functions/summerRoundAdd'; // adds + books every selected add-on
   var API_ALOG= 'https://doc-pro-781789de.base44.app/functions/portalAddonSale'; // revenue log for optional add-ons
   var API_APPLY= 'https://doc-pro-781789de.base44.app/functions/summerRenewalApply'; // packages + installment contract + prepay check
@@ -280,7 +280,7 @@
       .then(function(r){ return r.json(); }).catch(function(){ return null; });
   })();
   var qs = new URLSearchParams(location.search);
-  var e = (qs.get('t')||'').trim(); // secure per-client portal token (Sept 17 2026)
+  var e = (qs.get('t')||'').trim(); // LEGACY ?t= only, for links already sitting in inboxes; never generated any more
   var eq = (qs.get('e')||'').trim(); // estimate number hint (which of this client's quotes this email is about)
   var qq = (qs.get('q')||'').trim(); // estimate GUID link — [quotelinkurl] merge, SAP's own proposal credential (Sept 18 2026)
   var forcedT = (qs.get('type')||'').toLowerCase(); // 'residential' | 'commercial' override (renamed from t, Sept 17 2026)
@@ -306,14 +306,14 @@
         estNo = eq || (j && j.estimate_number ? String(j.estimate_number) : '');
         estId  = (j && j.estimate_id) ? String(j.estimate_id) : estId;
         custId = (j && j.customer_id) ? String(j.customer_id) : custId;
-        if(j && j.token){
-          var next = '?t=' + encodeURIComponent(j.token) + (estNo ? '&e=' + encodeURIComponent(estNo) : '')
-            + (estId ? '&i=' + encodeURIComponent(estId) : '') + (custId ? '&c=' + encodeURIComponent(custId) : '');
-          location.replace(next);
-          return;
-        }
-        var back = '?q=' + encodeURIComponent(qq) + '&legacy=1' + (estNo ? '&e=' + encodeURIComponent(estNo) : '');
-        location.replace(back);
+        // NO token reload (Nov 26 2026). The estimate is addressed by SAP's own identifiers:
+        // the quote GUID (?q=) plus its estimate id/number and customer id. Nothing minted,
+        // no token store, no legacy document-parsing fallback.
+        var next = '?q=' + encodeURIComponent(qq)
+          + (estId ? '&i=' + encodeURIComponent(estId) : '')
+          + (custId ? '&c=' + encodeURIComponent(custId) : '')
+          + (estNo ? '&e=' + encodeURIComponent(estNo) : '');
+        location.replace(next);
       })
       .catch(function(){
         location.replace('?q=' + encodeURIComponent(qq) + '&legacy=1' + (estNo ? '&e=' + encodeURIComponent(estNo) : ''));
