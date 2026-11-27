@@ -297,7 +297,12 @@
   // addresses the estimate by the ID/number SAP generated for it).
   var estId = (qs.get('i')||'').trim();
   var custId = (qs.get('c')||'').trim();
-  if(!e && qq && !legacyQ){
+  // LOOP GUARD (Nov 27 2026). This branch must run at most once per link. Before this fix the
+  // guard tested only the retired ?t= token, which no link carries any more, so the branch
+  // re-ran on EVERY load: a link whose resolve SUCCEEDED redirected to the same ?q=&i=&c=&e= URL
+  // forever and the page never rendered past "Loading your details". That is the "customers are
+  // blocked" report. Now the branch is skipped as soon as SAP's ids are present in the URL.
+  if(!e && qq && !legacyQ && !estId && !custId){
     fetch(API_RS, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ q: qq }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
@@ -309,6 +314,9 @@
         // NO token reload (Nov 26 2026). The estimate is addressed by SAP's own identifiers:
         // the quote GUID (?q=) plus its estimate id/number and customer id. Nothing minted,
         // no token store, no legacy document-parsing fallback.
+        // No id resolved (SAP hiccup / unknown GUID): fall back to the legacy reader instead of
+        // redirecting to a URL that would re-enter this branch.
+        if(!estId){ location.replace('?q=' + encodeURIComponent(qq) + '&legacy=1' + (estNo ? '&e=' + encodeURIComponent(estNo) : '')); return; }
         var next = '?q=' + encodeURIComponent(qq)
           + (estId ? '&i=' + encodeURIComponent(estId) : '')
           + (custId ? '&c=' + encodeURIComponent(custId) : '')
@@ -413,9 +421,13 @@
     return safe.innerHTML;
   }
   function money(n){ return '$' + (Number(n)||0).toFixed(2); }
-  function fail(msg){
+  function fail(msg, retry){
     formwrap.style.display='none';
-    content.innerHTML = '<p style="color:#b91c1c;font-weight:600;">' + msg + '</p><p class="small">You can also call our office at 250-489-2031 and we\'ll take care of it over the phone.</p>';
+    content.innerHTML = '<p style="color:#b91c1c;font-weight:600;">' + msg + '</p>'
+      + (retry ? '<p style="margin:16px 0 0;"><button id="retrybtn" type="button" style="background:#16a34a;color:#fff;border:0;border-radius:8px;padding:13px 26px;font-size:15px;font-weight:700;cursor:pointer;">Try again</button></p>' : '')
+      + '<p class="small">You can also call our office at 250-489-2031 and we\'ll take care of it over the phone.</p>';
+    var rb = document.getElementById('retrybtn');
+    if(rb) rb.addEventListener('click', function(){ location.reload(); });
   }
   try{ if('scrollRestoration' in history){ history.scrollRestoration = 'manual'; } }catch(err){}
 
@@ -589,9 +601,29 @@
   }
   document.getElementById('changelink').href = qq ? ('../change/?q=' + encodeURIComponent(qq)) : ('../change/?t=' + encodeURIComponent(e) + (eq ? '&e=' + encodeURIComponent(eq) : ''));
 
+  // Resilient loader (Nov 27 2026). The portal's data calls cross origins to the function host,
+  // and mobile networks / content blockers drop them often enough that a single failed fetch
+  // left clients on a spinner with no message. Retry twice with backoff, treat a non-JSON body
+  // (SAP/gateway error page) as retryable, and only then surface a real error.
   function loadJson(url, body){
-    return fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
-      .then(function(r){ return r.json(); });
+    var tries = 0;
+    function attempt(){
+      tries++;
+      return fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})
+        .then(function(r){
+          return r.text().then(function(t){
+            var d;
+            try { d = JSON.parse(t); } catch(err){ throw new Error('non_json_' + (t || '').length); }
+            if(r.status >= 500 || r.status === 429) throw new Error('http_' + r.status);
+            return d;
+          });
+        })
+        .catch(function(err){
+          if(tries < 3){ return new Promise(function(res){ setTimeout(res, 600 * tries); }).then(attempt); }
+          throw err;
+        });
+    }
+    return attempt();
   }
 
   // payment schedule: N monthly charges on the quote's start day, starting at the quote start date
@@ -635,7 +667,16 @@
     return out;
   }
 
-  loadJson(API, {t:e, e:eq, q:qq, mode:'lookup'}).then(function(j){
+  loadJson(API, {t:e, e:eq, q:qq, mode:'lookup'}).catch(function(err){
+    // A dropped cross-origin fetch used to leave the page on the spinner with no message, which
+    // reads to a client as "the site is blocked". Log it and show an actionable retry instead.
+    crumb('network', String((err && err.message) || err).slice(0, 120), 'lookup');
+    return { error: 'network' };
+  }).then(function(j){
+    if(j.error === 'network'){
+      fail('We couldn\'t reach our servers just now. That is usually a brief connection problem on the way in, not a problem with your renewal.', true);
+      return;
+    }
     if(j.error){ crumb(j.error, j.message||'', 'lookup'); fail(j.error==='not_found' ? 'We couldn\'t find your renewal quote. Please use the exact link from your renewal email, or call our office.' : 'We couldn\'t load your details right now. Please try again in a few minutes, or call our office at 250-489-2031.'); return; }
     window.acct = j;
     // identity for the add-on writers: proposal links carry no token, so rely on these ids
