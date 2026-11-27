@@ -297,6 +297,11 @@
   // addresses the estimate by the ID/number SAP generated for it).
   var estId = (qs.get('i')||'').trim();
   var custId = (qs.get('c')||'').trim();
+  // SAP's GUID for this quote, whatever shape the link arrived in. snowRenewChargeV2 accepts ONLY a
+  // bare GUID (anything else is read as an estimate NUMBER), so handing it the full viewmyproposal
+  // URL made every prepay charge answer "We could not find that estimate" — that is the
+  // charge_not_found cluster in the audit trail. Pull the GUID out once and charge against it.
+  var qGuid = (String(qq || '').match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/) || [''])[0].toLowerCase();
   // LOOP GUARD (Nov 27 2026). This branch must run at most once per link. Before this fix the
   // guard tested only the retired ?t= token, which no link carries any more, so the branch
   // re-ran on EVERY load: a link whose resolve SUCCEEDED redirected to the same ?q=&i=&c=&e= URL
@@ -325,6 +330,27 @@
       })
       .catch(function(){
         location.replace('?q=' + encodeURIComponent(qq) + '&legacy=1' + (estNo ? '&e=' + encodeURIComponent(estNo) : ''));
+      });
+    return;
+  }
+
+  // ── estimate-number links (?e=4133, no quote GUID) ──
+  // The annual / installment emails address a quote by its number alone. Resolve SAP's ids through
+  // the public estimate reader, then continue on the GUID path, so a clean same-domain link works
+  // (and no plain-http third-party URL has to sit inside the emailed link).
+  if(!e && !qq && eq && !estId){
+    fetch(API_UP, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ estimate_number: eq }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(!j || !j.estimate_id) throw new Error('no_id');
+        location.replace('?q=' + encodeURIComponent(j.estimate_id)
+          + '&i=' + encodeURIComponent(j.estimate_id)
+          + (j.customer_id ? '&c=' + encodeURIComponent(j.customer_id) : '')
+          + '&e=' + encodeURIComponent(eq));
+      })
+      .catch(function(){
+        crumb('number_lookup_failed', 'estimate-number link could not be resolved', 'lookup');
+        fail('We couldn\'t open that renewal link. Please use the exact button from your renewal email, or call our office at 250-489-2031.');
       });
     return;
   }
@@ -1016,7 +1042,7 @@
       var dm = document.getElementById('chargedecline');
       yes.disabled = true; yes.innerHTML = '<span class="spinner"></span>Charging your card&hellip;';
       dm.style.display = 'none'; dm.textContent = '';
-      loadJson(API_CHARGE, {t:e, e:eq, q:qq, confirm:true, accepted_total:(window.acct||{}).total || 0, customer_id:(window.acct||{}).customerId || (window.acct||{}).CustomerID || '', season:(window.acct||{}).season || season}).then(function(j){
+      loadJson(API_CHARGE, {t:e, e:eq, q:(estId || qGuid || qq), estimate_id:(estId || qGuid || ''), confirm:true, accepted_total:(window.acct||{}).total || 0, customer_id:(window.acct||{}).customerId || (window.acct||{}).CustomerID || '', season:(window.acct||{}).season || season}).then(function(j){
         if(j.ok){
           audit('charge_ok', { detail: 'charged ' + money(j.amount) + ' to card ****' + String(j.last4 || (window.acct.cardLast4 || '')) });
           formwrap.style.display='none'; content.style.display='block';
