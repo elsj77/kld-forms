@@ -334,24 +334,14 @@
     return;
   }
 
-  // ── estimate-number links (?e=4133, no quote GUID) ──
-  // The annual / installment emails address a quote by its number alone. Resolve SAP's ids through
-  // the public estimate reader, then continue on the GUID path, so a clean same-domain link works
-  // (and no plain-http third-party URL has to sit inside the emailed link).
-  if(!e && !qq && eq && !estId){
-    fetch(API_UP, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ estimate_number: eq }) })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-        if(!j || !j.estimate_id) throw new Error('no_id');
-        location.replace('?q=' + encodeURIComponent(j.estimate_id)
-          + '&i=' + encodeURIComponent(j.estimate_id)
-          + (j.customer_id ? '&c=' + encodeURIComponent(j.customer_id) : '')
-          + '&e=' + encodeURIComponent(eq));
-      })
-      .catch(function(){
-        crumb('number_lookup_failed', 'estimate-number link could not be resolved', 'lookup');
-        fail('We couldn\'t open that renewal link. Please use the exact button from your renewal email, or call our office at 250-489-2031.');
-      });
+  // ── estimate-number-only links (?e=4133 with no quote code) ──
+  // DELIBERATELY NOT RESOLVED. An estimate number is sequential, so honouring it here would let
+  // anyone walk 3000..11000 and harvest names, addresses, phone numbers, amounts and card last4.
+  // That is exactly why the ?e= scheme was retired on Sept 17 2026. Every real renewal link carries
+  // SAP's unguessable quote GUID inside ?q=[quotelinkurl]; a bare number gets a plain message.
+  if(!e && !qq && eq){
+    crumb('number_only_link', 'estimate-number link with no quote code', 'lookup');
+    fail('This link is missing its quote code. Please use the Confirm button in your renewal email, or call our office at 250-489-2031 and we\'ll open it for you.');
     return;
   }
 
