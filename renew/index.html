@@ -334,17 +334,6 @@
     return;
   }
 
-  // ── estimate-number-only links (?e=4133 with no quote code) ──
-  // DELIBERATELY NOT RESOLVED. An estimate number is sequential, so honouring it here would let
-  // anyone walk 3000..11000 and harvest names, addresses, phone numbers, amounts and card last4.
-  // That is exactly why the ?e= scheme was retired on Sept 17 2026. Every real renewal link carries
-  // SAP's unguessable quote GUID inside ?q=[quotelinkurl]; a bare number gets a plain message.
-  if(!e && !qq && eq){
-    crumb('number_only_link', 'estimate-number link with no quote code', 'lookup');
-    fail('This link is missing its quote code. Please use the Confirm button in your renewal email, or call our office at 250-489-2031 and we\'ll open it for you.');
-    return;
-  }
-
   // quote start date (from snowRenewCharge lookup.start) — installment billing day follows it.
   // Falls back to Nov 1, 2026 when the quote has no valid start date.
   var S = {y:2026, m:11, d:1};
@@ -608,6 +597,18 @@
       fetch(API_LOG, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).catch(function(){});
       audit('error', { detail: (mode || 'lookup') + ': ' + String(code || '') + (detail ? ' - ' + String(detail).slice(0, 240) : '') });
     }catch(err){ /* never block the error UI */ }
+  }
+
+  // ── estimate-number-only links (?e=4133 with no quote code) ──
+  // DELIBERATELY NOT RESOLVED. An estimate number is sequential, so honouring it here would let
+  // anyone walk 3000..11000 and harvest names, addresses, phone numbers, amounts and card last4.
+  // That is exactly why the ?e= scheme was retired on Sept 17 2026. Every real renewal link carries
+  // SAP's unguessable quote GUID inside ?q=[quotelinkurl]; a bare number gets a plain message.
+  // NOTE: this must stay BELOW the content/formwrap wiring — fail() throws if it runs earlier.
+  if(!e && !qq && eq){
+    crumb('number_only_link', 'estimate-number link with no quote code', 'lookup');
+    fail('This link is missing its quote code. Please use the Confirm button in your renewal email, or call our office at 250-489-2031 and we\'ll open it for you.');
+    return;
   }
 
   if((!e || !/^[A-Za-z0-9_-]{20,64}$/.test(e)) && !qq){
