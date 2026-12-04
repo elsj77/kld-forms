@@ -1628,9 +1628,17 @@
     var btn = this;
     var paymode = btn.dataset.paymode || '';
     if(window.__submitBlocked === true && !paymode){
+      // Nov 27 2026: this button reads "Add a Card to Confirm" but used to do nothing except
+      // scroll to the prompt, so a cardless customer hit a dead end (Brenna Beaulieu #10281
+      // clicked it twice at 00:19 and got nowhere). Now it actually opens the secure card form
+      // in a new tab; the 4s card poller below picks the card up when she comes back.
       focusCardNeeded();
-      audit('card_blocked', { detail: 'clicked confirm with no card on file' });
-      showErr('Add a card on file first. Or choose “Prepay the full season” to pay once instead.');
+      audit('card_blocked', { detail: 'clicked confirm with no card on file — opened the secure card form' });
+      var cardWin = window.open(cardUrlFor(), '_blank');
+      if(cardWin){ try{ cardWin.opener = null; }catch(_){} }
+      showErr(cardWin
+        ? 'We opened the secure card form in a new tab. Add your card there and this page updates on its own — or choose “Prepay the full season” to pay once instead.'
+        : 'Your browser blocked the card window. Use the “Add a Card on File” button below, or choose “Prepay the full season” to pay once instead.');
       return;
     }
     if(!paymode && !btn.dataset.updone && upSelected().length){
