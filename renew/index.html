@@ -1634,11 +1634,18 @@
       // in a new tab; the 4s card poller below picks the card up when she comes back.
       focusCardNeeded();
       audit('card_blocked', { detail: 'clicked confirm with no card on file — opened the secure card form' });
-      var cardWin = window.open(cardUrlFor(), '_blank');
+      var cardWin = null;
+      try { cardWin = window.open(cardUrlFor(), '_blank'); } catch(_) { cardWin = null; }
       if(cardWin){ try{ cardWin.opener = null; }catch(_){} }
-      showErr(cardWin
-        ? 'We opened the secure card form in a new tab. Add your card there and this page updates on its own — or choose “Prepay the full season” to pay once instead.'
-        : 'Your browser blocked the card window. Use the “Add a Card on File” button below, or choose “Prepay the full season” to pay once instead.');
+      if(!cardWin){
+        // Popup blocked (in-app browsers and strict blockers do this; verified in our own Chrome,
+        // where window.open returned null). A message alone still leaves a cardless customer
+        // stuck, so take her to the card form in this tab instead.
+        showErr('Taking you to the secure card form… come back to this page when your card is saved.');
+        setTimeout(function(){ location.href = cardUrlFor(); }, 900);
+        return;
+      }
+      showErr('We opened the secure card form in a new tab. Add your card there and this page updates on its own — or choose “Prepay the full season” to pay once instead.');
       return;
     }
     if(!paymode && !btn.dataset.updone && upSelected().length){
